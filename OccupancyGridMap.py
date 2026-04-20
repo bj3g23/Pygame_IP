@@ -415,12 +415,7 @@ class PotentialField(object):
         print("Finished plotting objects")
         self.add_global_fields(sonarX, sonarY)
         print("Finished adding global fields")
-        X, Y, dx, dy = self.show_vector_field()
-        print("Finished calculating vector field")
-        path = self.traverse_vector_field(sonarX, sonarY, dy, dx)
-        print("Finished making path")
-        return path, X, Y, dx, dy
-    
+
     def add_object(self, pointCentreX, pointCentreY, intensity):
         for i in range(self.influence*-1, self.influence):
             for j in range(self.influence*-1, self.influence):
@@ -477,41 +472,52 @@ class PotentialField(object):
                 vectorMagnitude = (dx[i][j]**2 + dy[i][j]**2)**0.5
                 if vectorMagnitude < threshold:
                     static_point_list.append((i,j))
-        print("Starting num", len(static_point_list))
         for stat_point in static_point_list:
             i,j = stat_point[0], stat_point[1]
             for other_stat_point in static_point_list:
                 if other_stat_point != stat_point and abs(i-other_stat_point[0]) < self.influence and abs(j-other_stat_point[1]) < self.influence:
                     static_point_list.remove(other_stat_point)
-        print(static_point_list, "num:", len(static_point_list))
         if self.addVirtualObjects:
             for stat_point in static_point_list:
                 self.add_object(stat_point[1], stat_point[0], 255)
 
 
-    def show_vector_field(self):
+    def show_vector_field(self, PCL):
         """A function that uses numpy to find the gradient of the scalar potential field. Returns a vector field"""
         self.static_point_checker()
         print("Finished making virtual objects")
+        density = 4
+        xMin, xMax, yMin, yMax = PCL.find_bounding_box()
         dy, dx = np.gradient(self.fieldArray)
-        dx, dy = -dx, dy #we want the negative gradient, such that the vector points 
+        dx, dy = -dx, dy #we want the negative gradient, such that the vector points
         x = np.arange(0, self.size[1], 1)
         y = np.arange(self.size[0], 0, -1)
         X, Y = np.meshgrid(x, y)
-        return X, Y, dx, dy
+        sonarX, sonarY = (200-self.sonarGlobalX)-xMin, self.sonarGlobalY-yMin
+        path = self.traverse_vector_field(sonarX, sonarY, dy, dx)
+        plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
+        plt.plot(zip(*path)[0], zip(*path)[1], color='red')
+        plt.show()
     
     def traverse_vector_field(self, startX, startY, dy, dx):
+        np.savetxt("dy.csv", dy, delimiter=',')
+        np.savetxt("dx.csv", dx, delimiter=',')
         maxPathLength = 1000
         n = 0
         pathFineness = 1
-        pointList = [(startX, startY)]
+        pointList = [(startX, self.size[0] - startY)]
         currentX, currentY = startX, startY
-        while n<500:
-            localdy, localdx = dy[currentY][currentX], dx[currentY][currentX]
-            directionTuple = self.direction_finder(localdy, localdx)
-            currentX, currentY = currentX + directionTuple[0]*pathFineness, currentY + directionTuple[1]*pathFineness
-            pointList.append((currentX, currentY))
-            n+=1
+        while n<maxPathLength:
+            if (0<currentY<self.size[0]) and (0 < currentX < self.size[1]): #only continue if we're still within the potential field
+                localdy, localdx = dy[currentY][currentX], dx[currentY][currentX]
+                directionTuple = self.direction_finder(localdy, localdx)
+                theta = math.atan2(localdy, localdx)
+                print("Current location: {}, {}, local dy: {}, local dx: {}, theta: {}, direction tuple: {}".format(currentX, currentY, localdy, localdx, theta, directionTuple))
+                currentX, currentY = currentX + directionTuple[0]*pathFineness, currentY + directionTuple[1]*pathFineness*-1 #up is down and down is up
+                pointList.append((currentX, self.size[0] - currentY))#convert to BL corner origin for display purposes
+                n+=1
+            else:
+                return pointList
         return pointList
             
     def direction_finder(self, dy, dx):
