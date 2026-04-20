@@ -49,15 +49,15 @@ def calc_and_show_potential_field(PCL, sonarGlobalTuple):
     potField = PotentialField((400,300),pointSize=PCL.pointSize, influence=50, decay_function="exponential",max_potential_factor=1, sonarGlobalTuple=sonarGlobalTuple)
     path, X, Y, dx, dy = potField.add_point_fields_to_global_field(PCL)
     density = 4
-    draw_path(path)
     plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
     plt.show()
+    return path
 
 
 def draw_path(path):
     """A function that draws a 1 pixel square on every point in a list - this list represents the suggested path for the sonar"""
     for point in path:
-        pygame.draw.rect(screen, (255,255,255), (point[0], point[1], 1, 1))
+        pygame.draw.rect(screen, (0,0,255), (point[0], point[1], 2, 2))
 
 #Setting up the pointcloud and initialising file list
 pygame.init()
@@ -66,6 +66,8 @@ PCL = OGMPointcloud(pointSize=3, point_padding=True, recency_method="fib", check
 fileList = get_sonar_origins()
 draw_next_image(fileList, 0, PCL)
 filePointer = 0
+drawPath = False
+path = []
 
 #drawing squares onto pygame surface for every point in the pointcloud with grey intensity corresponding to the intensity of the point
 running = True
@@ -84,7 +86,9 @@ while running:
                 pygame.image.save(screen, filename+".png")
             if event.key == pygame.K_m:
                 filename, xOrigin, yOrigin = fileList[filePointer]
-                calc_and_show_potential_field(PCL, (xOrigin, yOrigin))
+                path = calc_and_show_potential_field(PCL, (xOrigin, yOrigin))
+                print(path)
+                drawPath = True
 
     screen.fill((0,0,0))
     b_box = PCL.find_bounding_box()
@@ -100,4 +104,6 @@ while running:
         size = PCL.pointSize
         pygame.draw.rect(screen, colour, (drawx,drawy,size,size))
     draw_sonar_origins(fileList, filePointer, xMin, yMin)
+    if drawPath:
+        draw_path(path)
     pygame.display.flip()

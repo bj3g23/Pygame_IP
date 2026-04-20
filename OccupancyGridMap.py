@@ -417,7 +417,7 @@ class PotentialField(object):
         print("Finished adding global fields")
         X, Y, dx, dy = self.show_vector_field()
         print("Finished calculating vector field")
-        path = self.traverse_vector_field(sonarX, sonarY)
+        path = self.traverse_vector_field(sonarX, sonarY, dy, dx)
         print("Finished making path")
         return path, X, Y, dx, dy
     
