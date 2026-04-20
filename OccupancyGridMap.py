@@ -3,6 +3,7 @@
 import rospy, math, ros_numpy, os
 import numpy as np
 import matplotlib.pyplot as plt
+from math import pi
 
 class SonarImage(object):
 
@@ -411,7 +412,14 @@ class PotentialField(object):
             centreX, centreY = (globalCentreX-xMin), (globalCentreY-yMin) #this is necessary to transform from point coordinate system (which centres on TL corner of tank), to field coords which centre on TL of produced image
             intensity = point["currentIntensity"]
             self.add_object(centreX, centreY, intensity)
+        print("Finished plotting objects")
         self.add_global_fields(sonarX, sonarY)
+        print("Finished adding global fields")
+        X, Y, dx, dy = self.show_vector_field()
+        print("Finished calculating vector field")
+        path = self.traverse_vector_field(sonarX, sonarY)
+        print("Finished making path")
+        return path, X, Y, dx, dy
     
     def add_object(self, pointCentreX, pointCentreY, intensity):
         for i in range(self.influence*-1, self.influence):
@@ -481,24 +489,52 @@ class PotentialField(object):
                 self.add_object(stat_point[1], stat_point[0], 255)
 
 
-    def make_vector_field(self):
+    def show_vector_field(self):
         """A function that uses numpy to find the gradient of the scalar potential field. Returns a vector field"""
-        plt.imshow(self.fieldArray)
-        plt.show()
         self.static_point_checker()
-        plt.imshow(self.fieldArray)
-        plt.show()
-        density = 4
+        print("Finished making virtual objects")
         dy, dx = np.gradient(self.fieldArray)
         dx, dy = -dx, dy #we want the negative gradient, such that the vector points 
         x = np.arange(0, self.size[1], 1)
         y = np.arange(self.size[0], 0, -1)
         X, Y = np.meshgrid(x, y)
-        plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
-        plt.show()
-        # plt.contour(X, Y, self.fieldArray)
-        # plt.show()
+        return X, Y, dx, dy
+    
+    def traverse_vector_field(self, startX, startY, dy, dx):
+        maxPathLength = 1000
+        n = 0
+        pathFineness = 1
+        pointList = [(startX, startY)]
+        currentX, currentY = startX, startY
+        while n<500:
+            localdy, localdx = dy[currentY][currentX], dx[currentY][currentX]
+            directionTuple = self.direction_finder(localdy, localdx)
+            currentX, currentY = currentX + directionTuple[0]*pathFineness, currentY + directionTuple[1]*pathFineness
+            pointList.append((currentX, currentY))
+            n+=1
+        return pointList
+            
+    def direction_finder(self, dy, dx):
+        theta = math.atan2(dy, dx)
+        if -pi/8 < theta <= pi/8:
+            return (1,0) # right
+        elif pi/8 < theta <= 3*pi/8:
+            return (1,1) # up right
+        elif 3*pi/8 < theta <= 5*pi/8:
+            return (0,1) # up
+        elif 5*pi/8 < theta <= 7*pi/8:
+            return (-1,1) # up left
+        elif 7*pi/8 < theta <= 9*pi/8 or -9*pi/8 < theta <= -7*pi/8:
+            return (-1,0) # left
+        elif -7*pi/8 < theta <= -5*pi/8:
+            return (-1,-1) # down left
+        elif -5*pi/8 < theta <= -3*pi/8:
+            return (0,-1) # down
+        elif -3*pi/8 < theta <= -pi/8:
+            return (1,-1) # down right
         
+
+
     def show(self):
         plt.imshow(self.fieldArray)
         plt.show()
