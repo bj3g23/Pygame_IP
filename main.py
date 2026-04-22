@@ -56,7 +56,7 @@ def draw_path(path):
     for point in path:
         pygame.draw.rect(screen, (0,0,255), (point[0], point[1], 2, 2))
 
-#Setting up the pointcloud and initialising file list
+#Setting up the pointcloud and initialising file list 
 pygame.init()
 screen = pygame.display.set_mode((800,600))
 PCL = OGMPointcloud(pointSize=5, point_padding=True, recency_method="fib", check_FoV=True)
