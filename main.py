@@ -1,5 +1,6 @@
 import pygame, os
 from OccupancyGridMap import SonarImage, OGMPointcloud, PotentialField
+import matplotlib.pyplot as plt
 
 def get_sonar_origins():
     #determines the sonar origin from the naming convention of the filenames in the data folder
@@ -45,23 +46,23 @@ def draw_sonar_origins(fileList, filePointer, xMin, yMin):
 
 def calc_and_show_potential_field(PCL, sonarGlobalTuple):
     print("Calculating pot field")
-    potField = PotentialField((400,300),pointSize=PCL.pointSize, influence=50, decay_function="exponential",max_potential_factor=1, sonarGlobalTuple=sonarGlobalTuple)
+    potField = PotentialField((400,300),pointSize=PCL.pointSize, influence=50, decay_function="exponential",
+                              max_potential_factor=1, sonarGlobalTuple=sonarGlobalTuple, forwardStrength=1)
     potField.add_point_fields_to_global_field(PCL)
-    print("Finished calculating pot field, showing...")
-    potField.make_vector_field()
-    #potField.show()
-    print("Finished")
+    potField.show_vector_field(PCL)
 
+def draw_path(path):
+    """A function that draws a 1 pixel square on every point in a list - this list represents the suggested path for the sonar"""
+    for point in path:
+        pygame.draw.rect(screen, (0,0,255), (point[0], point[1], 2, 2))
 
-
-#Setting up the pointcloud and initialising file list
+#Setting up the pointcloud and initialising file list 
 pygame.init()
 screen = pygame.display.set_mode((800,600))
-PCL = OGMPointcloud(pointSize=3, point_padding=True, recency_method="fib", check_FoV=True)
+PCL = OGMPointcloud(pointSize=5, point_padding=True, recency_method="fib", check_FoV=True)
 fileList = get_sonar_origins()
 draw_next_image(fileList, 0, PCL)
 filePointer = 0
-
 
 #drawing squares onto pygame surface for every point in the pointcloud with grey intensity corresponding to the intensity of the point
 running = True

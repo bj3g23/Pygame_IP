@@ -3,6 +3,7 @@
 import rospy, math, ros_numpy, os
 import numpy as np
 import matplotlib.pyplot as plt
+from math import pi
 
 class SonarImage(object):
 
@@ -411,8 +412,10 @@ class PotentialField(object):
             centreX, centreY = (globalCentreX-xMin), (globalCentreY-yMin) #this is necessary to transform from point coordinate system (which centres on TL corner of tank), to field coords which centre on TL of produced image
             intensity = point["currentIntensity"]
             self.add_object(centreX, centreY, intensity)
+        print("Finished plotting objects")
         self.add_global_fields(sonarX, sonarY)
-    
+        print("Finished adding global fields")
+
     def add_object(self, pointCentreX, pointCentreY, intensity):
         for i in range(self.influence*-1, self.influence):
             for j in range(self.influence*-1, self.influence):
@@ -460,7 +463,8 @@ class PotentialField(object):
                 self.fieldArray[i][j] += maxIntensity/10 + distanceFromSonar*self.downStrength*increment
 
     def static_point_checker(self):
-        """This function checks for points in the vector field that have a vector magnitude less than a threshold(may indicate a local minima)"""
+        """This function checks for points in the vector field that have a vector magnitude less than a threshold(may indicate a local minima)
+        This isn't especially usefully currently, as it really needs a numerical divergence calculation, but none is available"""
         threshold = 5
         static_point_list = []
         dy, dx = np.gradient(self.fieldArray)
@@ -469,36 +473,131 @@ class PotentialField(object):
                 vectorMagnitude = (dx[i][j]**2 + dy[i][j]**2)**0.5
                 if vectorMagnitude < threshold:
                     static_point_list.append((i,j))
-        print("Starting num", len(static_point_list))
         for stat_point in static_point_list:
             i,j = stat_point[0], stat_point[1]
             for other_stat_point in static_point_list:
                 if other_stat_point != stat_point and abs(i-other_stat_point[0]) < self.influence and abs(j-other_stat_point[1]) < self.influence:
                     static_point_list.remove(other_stat_point)
-        print(static_point_list, "num:", len(static_point_list))
         if self.addVirtualObjects:
             for stat_point in static_point_list:
                 self.add_object(stat_point[1], stat_point[0], 255)
 
 
-    def make_vector_field(self):
+    def show_vector_field(self, PCL):
         """A function that uses numpy to find the gradient of the scalar potential field. Returns a vector field"""
-        plt.imshow(self.fieldArray)
-        plt.show()
-        self.static_point_checker()
-        plt.imshow(self.fieldArray)
-        plt.show()
+        #self.static_point_checker()
+        #print("Finished making virtual objects")
         density = 4
+        xMin, xMax, yMin, yMax = PCL.find_bounding_box()
         dy, dx = np.gradient(self.fieldArray)
-        dx, dy = -dx, dy #we want the negative gradient, such that the vector points 
+        dx, dy = -dx, dy #we want the negative gradient, such that the vector points
         x = np.arange(0, self.size[1], 1)
         y = np.arange(self.size[0], 0, -1)
         X, Y = np.meshgrid(x, y)
+        sonarX, sonarY = (200-self.sonarGlobalX)-xMin, self.sonarGlobalY-yMin
+        path = self.traverse_vector_field(sonarX, sonarY, dy, dx)
+        smoothedPath = self.path_smoother(path)
         plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
+        plt.plot(zip(*smoothedPath)[0], zip(*smoothedPath)[1], color='red')
         plt.show()
-        # plt.contour(X, Y, self.fieldArray)
-        # plt.show()
+    
+    def traverse_vector_field(self, startX, startY, dy, dx):
+        maxPathLength = 500
+        pathFineness = 1
+        pointList = [(startX, self.size[0] - startY)]
+        currentX, currentY = startX, startY
+        localMinThreshold = 2
+        pathFound = False
+        cyclesFound = 0
+        while not pathFound:
+            while len(pointList)<maxPathLength:
+                if (0<currentY<self.size[0]) and (0 < currentX < self.size[1]): #only continue if we're still within the potential field
+                    localdy, localdx = dy[currentY][currentX], dx[currentY][currentX]
+                    if (localdy**2 + localdy**2)**0.5<localMinThreshold:
+                        escapeX = self.escape_altitude_finder(dy, dx, currentX, currentY, localMinThreshold)
+                        print("Suspected local minimum at x={}, y={}, new x location set to {}".format(currentX, self.size[0] - currentY, escapeX))
+                        currentX, currentY = escapeX, currentY
+                        pointList.append((currentX, self.size[0] - currentY))
+                    else:
+                        directionTuple = self.direction_finder(localdy, localdx)
+                        currentX, currentY = currentX + directionTuple[0]*pathFineness, currentY + directionTuple[1]*pathFineness*-1 #up is down and down is up
+                        pointList.append((currentX, self.size[0] - currentY))#convert to BL corner origin for display purposes
+                else:
+                    return pointList #If a path is found to the edge before maxlength is reached, assume it is a good path and return it
+            pointListWithoutCycles = self.cycle_eliminator(pointList)
+            if pointListWithoutCycles == pointList:
+                pathFound = True # if no cycles are found, the cycle eliminator returns the same list, which can then be returned
+            else: #if there are cycles, reset the path to the point where the cycle begins (done in the cycle elim function) and move DL by escalating amount
+                pointList = pointListWithoutCycles
+                cyclesFound +=1
+                currentX, currentY = currentX - cyclesFound*2, currentY + cyclesFound*2 #pulls left (increase in altitude) and up (goes forward)
+        return pointList
+    
+    def cycle_eliminator(self, path):
+        """Checks the path for cycles (repeated series of points). 
+        If a cycle is found, points beyond its start are removed and the next path point is placed y pixels up"""
+        maxCycleLength = 10
+        n = 2
+        while n<=maxCycleLength:
+            for i in range(0, len(path)-n):
+                if path[i:i+n]==path[i+n:i+2*n]:
+                    print("Cycle of length {} found at index {}. Removing all points beyond this index".format(n,i))
+                    path = path[:i+1]
+                    return path
+            n+=1
+        print("no cycles found, returning original path")
+        return path
+    
+    def escape_altitude_finder(self, dy, dx, currentX, currentY, threshold):
+        for x in range(currentX, 0, -1):
+            localdy, localdx = dy[currentY][x], dx[currentY][x]
+            magnitude = (localdy**2 + localdx**2)**0.5
+            direction = self.direction_finder(localdy, localdx)
+            if direction != (1,0) and magnitude>threshold and (x!=currentX): #if direction is not right and magnitude is high enough (so that it won't just trigger another escape check), returns the x location (not the change)
+                return x
+        print("Could not find an altitude that escaped the local min")
+        return currentX
+    
+    def path_smoother(self, path):
+        """A function that takes a path (list of x,y tuples) and smooths it by removing points that are within a certain distance of each other, and replacing them with a point at the average location
+        This is to remove sawtooth patterns caused by local minima avoidance behaviour"""
+        smoothedPath = []
+        smoothDistance = 30
+        for i in range(0, len(path)-smoothDistance, smoothDistance):
+            pointGroup = path[i:i+smoothDistance]
+            startX, startY = pointGroup[0]
+            endX, endY = pointGroup[-1]
+            if 1 or (endX-startX)**2 + (endY-startY)**2 < smoothDistance**2: #if the start and end points of the group are within a certain distance, replace the group with a point at the average location
+                meanLineXs = np.linspace(startX, endX, num=smoothDistance)
+                meanLineYs = np.linspace(startY, endY, num=smoothDistance)
+                print("Smoothed path old points: {}, new points: {}".format(pointGroup, list(zip(meanLineXs, meanLineYs))))
+                for smoothPoint in zip(meanLineXs, meanLineYs):
+                    smoothedPath.append(smoothPoint)
+            else:
+                smoothedPath.extend(pointGroup)
+        return smoothedPath
+            
+    def direction_finder(self, dy, dx):
+        theta = math.atan2(dy, dx)
+        if -pi/8 < theta <= pi/8:
+            return (1,0) # right
+        elif pi/8 < theta <= 3*pi/8:
+            return (1,1) # up right
+        elif 3*pi/8 < theta <= 5*pi/8:
+            return (0,1) # up
+        elif 5*pi/8 < theta <= 7*pi/8:
+            return (-1,1) # up left
+        elif 7*pi/8 < theta <= 9*pi/8 or -9*pi/8 < theta <= -7*pi/8:
+            return (-1,0) # left
+        elif -7*pi/8 < theta <= -5*pi/8:
+            return (-1,-1) # down left
+        elif -5*pi/8 < theta <= -3*pi/8:
+            return (0,-1) # down
+        elif -3*pi/8 < theta <= -pi/8:
+            return (1,-1) # down right
         
+
+
     def show(self):
         plt.imshow(self.fieldArray)
         plt.show()
