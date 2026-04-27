@@ -498,6 +498,11 @@ class PotentialField(object):
         path = self.traverse_vector_field(sonarX, sonarY, dy, dx)
         smoothedPath = self.path_smoother(path)
         plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
+        plt.show()
+        plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
+        plt.plot(zip(*path)[0], zip(*path)[1], color='red')
+        plt.show()
+        plt.quiver(X[::density, ::density], Y[::density, ::density], dx[::density, ::density], dy[::density, ::density])
         plt.plot(zip(*smoothedPath)[0], zip(*smoothedPath)[1], color='red')
         plt.show()
     
@@ -596,8 +601,6 @@ class PotentialField(object):
         elif -3*pi/8 < theta <= -pi/8:
             return (1,-1) # down right
         
-
-
     def show(self):
         plt.imshow(self.fieldArray)
         plt.show()

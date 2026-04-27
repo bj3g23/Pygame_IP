@@ -1,4 +1,4 @@
-import pygame, os
+import pygame, os, time
 from OccupancyGridMap import SonarImage, OGMPointcloud, PotentialField
 import matplotlib.pyplot as plt
 
@@ -56,13 +56,28 @@ def draw_path(path):
     for point in path:
         pygame.draw.rect(screen, (0,0,255), (point[0], point[1], 2, 2))
 
+def save_screen(fileList, filePointer):
+    filename = str(fileList[filePointer][0][2:4]) +'/' + fileList[filePointer][0][0]+'.png'
+    pygame.image.save(screen, filename)
+
+def draw_PCL_points(PCL, xMin=-50, yMin=-50):
+    for point in PCL.points:
+        pointx,pointy = point["globalX"], point["globalY"]
+        drawx, drawy = pointx-xMin, pointy-yMin
+        intensity = point["currentIntensity"]
+        colour = (intensity,intensity,intensity)
+        size = PCL.pointSize
+        pygame.draw.rect(screen, colour, (drawx,drawy,size,size))
+
 #Setting up the pointcloud and initialising file list 
 pygame.init()
 screen = pygame.display.set_mode((800,600))
 PCL = OGMPointcloud(pointSize=5, point_padding=True, recency_method="fib", check_FoV=True)
 fileList = get_sonar_origins()
+print(fileList)
 draw_next_image(fileList, 0, PCL)
 filePointer = 0
+autoSave = True
 
 #drawing squares onto pygame surface for every point in the pointcloud with grey intensity corresponding to the intensity of the point
 running = True
@@ -82,19 +97,18 @@ while running:
             if event.key == pygame.K_m:
                 filename, xOrigin, yOrigin = fileList[filePointer]
                 calc_and_show_potential_field(PCL, (xOrigin, yOrigin))
-
+    if autoSave == True and filePointer < len(fileList)-1 and int(time.time())%3==0:
+        xOrigin, yOrigin = fileList[filePointer][1], fileList[filePointer][2]      
+        PCL = draw_next_image(fileList, filePointer+1, PCL)
+        PCL.calculate_current_intensities()
+        draw_PCL_points(PCL)
+        pygame.draw.circle(screen, (255,0,0), (200-xOrigin+50, yOrigin+50), 5) 
+        save_screen(fileList, filePointer)
+        filePointer +=1
     screen.fill((0,0,0))
-    b_box = PCL.find_bounding_box()
-    xMin = b_box[0]
-    yMin = b_box[2]
-    #xMin = -200
-    #yMin = -200
-    for point in PCL.points:
-        pointx,pointy = point["globalX"], point["globalY"]
-        drawx, drawy = pointx-xMin, pointy-yMin
-        intensity = point["currentIntensity"]
-        colour = (intensity,intensity,intensity)
-        size = PCL.pointSize
-        pygame.draw.rect(screen, colour, (drawx,drawy,size,size))
-    draw_sonar_origins(fileList, filePointer, xMin, yMin)
+    #b_box = PCL.find_bounding_box()
+    #xMin = b_box[0]
+    #yMin = b_box[2]
+    draw_PCL_points(PCL)
+    #draw_sonar_origins(fileList, filePointer, xMin, yMin)
     pygame.display.flip()
